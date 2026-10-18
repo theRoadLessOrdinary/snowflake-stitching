@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<inkscape-extension xmlns="http://www.inkscape.org/namespace/inkscape/extension">
+
+	<name>Snowflake Stitching</name>
+	<id>maps_edge.snowflake_stitching</id>
+
+	<param name="gap" type="float" min="0.0" max="5.0" precision="2" gui-text="Join gap (mm)">0.1</param>
+	<label appearance="header">What it does</label>
+	<label>Turns a branching path (lines that cross or touch each other) into one continuous path that covers every line, doubling back over as little length as possible.</label>
+	<label>Lines whose ends or crossings are closer than the join gap count as touching.</label>
+	<label>The result replaces the first selected path; any other selected paths are removed.</label>
+
+	<effect needs-live-preview="false">
+		<object-type>path</object-type>
+		<effects-menu>
+			<submenu name="Map's Edge Tools" translatable="no">
+				<submenu name="Embroidery" translatable="no">
+					<submenu name="Stitch Paths" translatable="no" />
+				</submenu>
+			</submenu>
+		</effects-menu>
+	</effect>
+
+	<script>
+		<command location="inx" interpreter="python">snowflake_stitching.py</command>
+	</script>
+
+</inkscape-extension>
