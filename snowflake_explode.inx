@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<inkscape-extension xmlns="http://www.inkscape.org/namespace/inkscape/extension">
+
+	<name>Snowflake Explode</name>
+	<id>maps_edge.snowflake_explode</id>
+
+	<param name="separation" type="float" min="0.01" max="20.0" precision="2" gui-text="Separation (mm)">0.15</param>
+	<label appearance="header">What it does</label>
+	<label>Where a route runs over the same line more than once, as a Snowflake Stitching result does wherever it doubles back, each pass is moved into its own lane, side by side, this far apart, so the route can be followed by eye.</label>
+	<label>Lines covered only once stay where they are. This changes the path; it is for looking at the route, not for sewing.</label>
+
+	<effect needs-live-preview="false">
+		<object-type>path</object-type>
+		<effects-menu>
+			<submenu name="Map's Edge Tools" translatable="no">
+				<submenu name="Embroidery" translatable="no">
+					<submenu name="Stitch Paths" translatable="no" />
+				</submenu>
+			</submenu>
+		</effects-menu>
+	</effect>
+
+	<script>
+		<command location="inx" interpreter="python">snowflake_explode.py</command>
+	</script>
+
+</inkscape-extension>
