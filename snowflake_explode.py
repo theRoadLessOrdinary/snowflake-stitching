@@ -32,14 +32,20 @@ Running it again on its own unchanged result explodes further: it starts
 over from the path as it was before the first run, with two, then three...
 times the separation. Any other change to the path starts the count over.
 
+Each selected group, and each set of selected paths side by side in the
+same group or layer, is exploded on its own, so separate drawings do not
+push each other around.
+
 This changes the path itself. It is meant for looking at the route, not for
 sewing.
 """
 import math
 
 import inkex
-from inkex import EffectExtension, PathElement
+from inkex import EffectExtension, Layer
 from inkex.paths import CubicSuperPath, Path
+
+from snowflake_stitching import selected_items
 
 PARALLEL = 0.2       # |sin| of the turn angle below which lanes are averaged
 MITER_LIMIT = 4.0    # longest corner offset, in separations
@@ -471,15 +477,27 @@ class SnowflakeExplode(EffectExtension):
         pars.add_argument('--separation', type=float, default=0.15)
 
     def effect(self):
-        paths = [el for el in self.svg.selection.values() if isinstance(el, PathElement)]
-        if not paths:
-            raise inkex.AbortExtension('Select one or more paths first.')
+        items = [(el, paths) for el, paths, _g in selected_items(self.svg)
+                 if paths and not isinstance(el, Layer)]
+        if not items:
+            raise inkex.AbortExtension('Select one or more paths (or groups of them) first.')
         base = self.svg.unittouu(f'{self.options.separation}mm')
         if base <= 0:
             raise inkex.AbortExtension('The separation must be more than 0.')
 
+        # Each selected group, or set of paths side by side in one group, is
+        # exploded on its own, so separate drawings do not push each other.
+        changed = False
+        for _el, paths in items:
+            changed |= self.explode(paths, base)
+        if not changed:
+            self.msg('Nothing in the selection overlaps or touches, so nothing was moved.')
+
+    @staticmethod
+    def explode(paths, base):
+        """Explodes paths as one drawing. True when anything moved."""
         # Run again on an unchanged result: start from the original, one
-        # level further. All selected paths share the lowest level among them.
+        # level further. All the paths share the lowest level among them.
         levels, sources = [], []
         for el in paths:
             if el.get(SOURCE_ATTR) and el.get(RESULT_ATTR) == el.get('d'):
@@ -505,9 +523,7 @@ class SnowflakeExplode(EffectExtension):
             el.set(SOURCE_ATTR, src)
             el.set(RESULT_ATTR, el.get('d'))
             el.set(LEVEL_ATTR, str(level))
-
-        if not doubled and not moved:
-            self.msg('Nothing in the selection overlaps or touches, so nothing was moved.')
+        return bool(doubled or moved)
 
 
 if __name__ == '__main__':

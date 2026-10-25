@@ -8,7 +8,7 @@
 	<label appearance="header">What it does</label>
 	<label>Turns a branching path (lines that cross or touch each other) into one continuous path that covers every line, doubling back over as little length as possible.</label>
 	<label>Lines whose ends or crossings are closer than the join gap count as touching.</label>
-	<label>The result replaces the first selected path; any other selected paths are removed.</label>
+	<label>Each selected group is routed on its own: one new path takes the group's place. Selected paths in the same group are routed together; the result replaces the first of them and the others are removed.</label>
 
 	<effect needs-live-preview="false">
 		<object-type>path</object-type>

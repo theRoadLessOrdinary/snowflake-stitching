@@ -6,15 +6,20 @@ Menu: **Extensions > Map's Edge Tools > Embroidery > Stitch Paths > Snowflake St
 
 ## Using it
 
-1. Select the branching path. It can be one path with many subpaths, or several paths.
+1. Select the branching path. It can be one path with many subpaths, several paths, or a group of paths. You can select several groups at once.
 2. Run **Snowflake Stitching**.
 3. Set **Join gap (mm)** if you need to, then click **Apply**.
 
-The result replaces the first selected path and keeps its id and style. Any other selected paths are removed. Undo puts everything back.
+Each selected group is routed on its own, and so is each set of selected paths that sit side by side in the same group or layer. Lines in one of those never join lines in another.
+
+- **Paths:** the result replaces the first of them and keeps its id and style. The others are removed.
+- **A group:** one new path takes the group's place. It keeps the group's id, label, transform and spot in the layer, and the style and Ink/Stitch settings of the first path inside the group.
+
+A selected layer is left as it is. Undo puts everything back.
 
 ## What counts as connected
 
-All the selected lines are treated as one drawing.
+All the lines of one group (or one set of side-by-side paths) are treated as one drawing.
 
 - Lines are split where they cross each other. The crossing becomes a junction the route can turn at.
 - Where the end of one line touches the middle of another, that point becomes a junction too.
@@ -35,7 +40,7 @@ The pairing uses NetworkX when it is installed in Inkscape's Python, which gives
 
 ## Pieces that do not touch
 
-If the lines fall into separate pieces that do not touch, each piece becomes its own subpath, so Ink/Stitch jumps between them. A message says how many pieces there are. A larger join gap may connect them.
+If the lines of one group (or one set of paths) fall into separate pieces that do not touch, each piece becomes its own subpath of that one result, so Ink/Stitch jumps between them. A message says how many pieces there are. A larger join gap may connect them.
 
 ## Limits
 

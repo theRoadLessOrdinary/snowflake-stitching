@@ -5,8 +5,10 @@ Snowflake Stitching
 Turns a branching path into one continuous path that covers every line of it
 once, and doubles back over the least total length needed to get everywhere.
 
-Select one or more paths and run this. All their lines are treated as one
-drawing:
+Select one or more paths, or groups of them, and run this. Each selected
+group is routed on its own, and so is each set of selected paths that sit
+side by side in the same group or layer. Within one of those, all the lines
+are treated as one drawing:
   - lines are split where they cross, and where the end of one line touches
     the middle of another, and those points become junctions;
   - ends and crossings closer together than the join gap become one junction;
@@ -18,15 +20,18 @@ twice are chosen by a minimum-weight pairing of the junctions with an odd
 number of lines, so the doubled length is the smallest possible. At each
 junction the walk takes the straightest way on that still lets it finish.
 
-The result replaces the first selected path (same id and style). Any other
-selected paths are removed. If the lines fall into pieces that do not touch,
-each piece becomes its own subpath, and Ink/Stitch jumps between them.
+For paths, the result replaces the first of them (same id and style) and
+the others are removed. For a group, one new path takes the group's place
+(the group's id, label, transform and spot in the document, with the style
+and sewing settings of the first path inside it). If the lines fall into
+pieces that do not touch, each piece becomes its own subpath, and Ink/Stitch
+jumps between them.
 """
 import heapq
 import math
 
 import inkex
-from inkex import EffectExtension, PathElement
+from inkex import EffectExtension, Group, Layer, PathElement
 from inkex.paths import CubicSuperPath, Path
 
 try:
@@ -577,74 +582,184 @@ def plan(nodes, edges, near):
 # ---------------------------------------------------------------- extension
 
 
+def selected_items(svg):
+    """Splits the selection into items that are each routed on their own.
+
+    A selected group is one item, made of every path inside it. Selected
+    paths that sit side by side in the same group (or layer) are one item
+    together, as one drawing. Anything inside another selected item is part
+    of that item. A whole layer is not routed. Returns a list of
+    (element, paths, is_group)."""
+    chosen = list(svg.selection.values())
+    marked = set(chosen)
+    items = []
+    by_parent = {}
+    for el in chosen:
+        if any(a in marked for a in el.iterancestors()):
+            continue
+        if isinstance(el, Layer):
+            items.append((el, [], True))
+        elif isinstance(el, Group):
+            paths = [d for d in el.iterdescendants() if isinstance(d, PathElement)]
+            items.append((el, paths, True))
+        elif isinstance(el, PathElement):
+            parent = el.getparent()
+            if parent in by_parent:
+                by_parent[parent][1].append(el)
+            else:
+                item = (el, [el], False)
+                by_parent[parent] = item
+                items.append(item)
+    return items
+
+
+def route_paths(paths, frame, frame_is_first, gap_uu):
+    """Routes the lines of `paths` as one drawing. Returns (d, pieces), with
+    d in the coordinates of `frame` (a composed transform). When
+    frame_is_first, the first path already uses those coordinates."""
+    to_local = -frame
+    segments = []
+    first_point = None
+    for n, e in enumerate(paths):
+        p = e.path.to_absolute()
+        if not (frame_is_first and n == 0):
+            p = p.transform(to_local @ e.composed_transform())
+        for sub in CubicSuperPath(p):
+            for i in range(len(sub) - 1):
+                c = (
+                    tuple(sub[i][1]),
+                    tuple(sub[i][2]),
+                    tuple(sub[i + 1][0]),
+                    tuple(sub[i + 1][1]),
+                )
+                if first_point is None:
+                    first_point = c[0]
+                segments.append(c)
+    if not segments:
+        return None, 0
+
+    # The join gap, from document units to this frame's own units.
+    m = frame.matrix
+    scale = math.sqrt(abs(m[0][0] * m[1][1] - m[0][1] * m[1][0])) or 1.0
+    tol = max(gap_uu / scale, 1e-6)
+
+    nodes, edges = build_graph(segments, tol)
+    if not edges:
+        return None, 0
+    routes, _doubled, _total = plan(nodes, edges, first_point)
+
+    straight_tol = tol * 0.01
+    parts = []
+    for route in routes:
+        parts.append(f"M {route[0][0][0]:.10g} {route[0][0][1]:.10g}")
+        for c in route:
+            if is_straight(c, straight_tol):
+                parts.append(f"L {c[3][0]:.10g} {c[3][1]:.10g}")
+            else:
+                parts.append(
+                    "C " + " ".join(f"{v:.10g}" for p in c[1:] for v in p)
+                )
+    return str(Path(" ".join(parts))), len(routes)
+
+
+# Attributes of a path that describe its shape, not how it is sewn.
+SHAPE_ATTRS = {
+    "id", "d", "transform", "style",
+    inkex.addNS("nodetypes", "sodipodi"),
+    inkex.addNS("type", "sodipodi"),
+    inkex.addNS("original-d", "inkscape"),
+    inkex.addNS("path-effect", "inkscape"),
+}
+
+
+def replace_group(group, paths, d):
+    """A new path with the result takes the group's place: same id, label,
+    transform and spot in the document. It keeps the sewing settings of the
+    first path inside, and that path's style as the group showed it."""
+    first = paths[0]
+    new = PathElement()
+    for key, value in first.attrib.items():
+        if key not in SHAPE_ATTRS:
+            new.set(key, value)
+    style = inkex.Style(group.get("style") or "")
+    chain = []
+    a = first.getparent()
+    while a is not group:
+        chain.append(a)
+        a = a.getparent()
+    for a in reversed(chain):
+        style.update(inkex.Style(a.get("style") or ""))
+    style.update(inkex.Style(first.get("style") or ""))
+    if str(style):
+        new.set("style", str(style))
+    if group.get("transform"):
+        new.set("transform", group.get("transform"))
+    label = group.get(inkex.addNS("label", "inkscape"))
+    if label is not None:
+        new.set(inkex.addNS("label", "inkscape"), label)
+    new.set("d", d)
+    gid = group.get("id")
+    parent = group.getparent()
+    parent.insert(parent.index(group), new)
+    group.delete()
+    if gid:
+        new.set("id", gid)
+    return new
+
+
 class SnowflakeStitching(EffectExtension):
     def add_arguments(self, pars):
         pars.add_argument("--gap", type=float, default=0.1)
 
     def effect(self):
-        paths = [e for e in self.svg.selection.values() if isinstance(e, PathElement)]
-        if not paths:
-            raise inkex.AbortExtension("Select the branching path (or paths) first.")
-        for e in paths:
-            if e.get("inkscape:original-d") is not None:
-                raise inkex.AbortExtension(
-                    f"{e.get_id()}: has a path effect. Use Path > Object to Path "
-                    "on it first, then run this again."
-                )
-
-        target = paths[0]
-        to_local = -target.composed_transform()
-        segments = []
-        first_point = None
-        for e in paths:
-            p = e.path.to_absolute()
-            if e is not target:
-                p = p.transform(to_local @ e.composed_transform())
-            for sub in CubicSuperPath(p):
-                for i in range(len(sub) - 1):
-                    c = (
-                        tuple(sub[i][1]),
-                        tuple(sub[i][2]),
-                        tuple(sub[i + 1][0]),
-                        tuple(sub[i + 1][1]),
+        items = selected_items(self.svg)
+        if not any(paths for _el, paths, _g in items):
+            raise inkex.AbortExtension(
+                "Select the branching path (or paths, or a group of them) first.")
+        for _el, paths, _g in items:
+            for e in paths:
+                if e.get("inkscape:original-d") is not None:
+                    raise inkex.AbortExtension(
+                        f"{e.get_id()}: has a path effect. Use Path > Object to Path "
+                        "on it first, then run this again."
                     )
-                    if first_point is None:
-                        first_point = c[0]
-                    segments.append(c)
-        if not segments:
+
+        gap_uu = self.svg.unittouu(f"{self.options.gap}mm")
+        split = []
+        empty = []
+        for el, paths, is_group in items:
+            if isinstance(el, Layer):
+                empty.append(el.get_id())
+                continue
+            if not paths:
+                empty.append(el.get_id())
+                continue
+            if is_group:
+                d, pieces = route_paths(paths, el.composed_transform(), False, gap_uu)
+            else:
+                d, pieces = route_paths(paths, el.composed_transform(), True, gap_uu)
+            if d is None:
+                empty.append(el.get_id())
+                continue
+            if is_group:
+                replace_group(el, paths, d)
+            else:
+                el.set("d", d)
+                el.set("sodipodi:nodetypes", None)
+                for e in paths[1:]:
+                    e.delete()
+            if pieces > 1:
+                split.append((el.get_id(), pieces))
+
+        if len(empty) == len(items):
             raise inkex.AbortExtension("The selected path has no lines in it.")
-
-        # The join gap, from mm to this path's own units.
-        scale = math.sqrt(abs(target.composed_transform().matrix[0][0]
-                              * target.composed_transform().matrix[1][1]
-                              - target.composed_transform().matrix[0][1]
-                              * target.composed_transform().matrix[1][0])) or 1.0
-        tol = max(self.svg.unittouu(f"{self.options.gap}mm") / scale, 1e-6)
-
-        nodes, edges = build_graph(segments, tol)
-        if not edges:
-            raise inkex.AbortExtension("The selected path has no lines in it.")
-        routes, _doubled, _total = plan(nodes, edges, first_point)
-
-        straight_tol = tol * 0.01
-        parts = []
-        for route in routes:
-            parts.append(f"M {route[0][0][0]:.10g} {route[0][0][1]:.10g}")
-            for c in route:
-                if is_straight(c, straight_tol):
-                    parts.append(f"L {c[3][0]:.10g} {c[3][1]:.10g}")
-                else:
-                    parts.append(
-                        "C " + " ".join(f"{v:.10g}" for p in c[1:] for v in p)
-                    )
-        target.set("d", str(Path(" ".join(parts))))
-        target.set("sodipodi:nodetypes", None)
-        for e in paths[1:]:
-            e.delete()
-
-        if len(routes) > 1:
+        if empty:
             inkex.errormsg(
-                f"The lines fall into {len(routes)} pieces that do not touch "
+                "Not routed (a layer, or no lines in it): " + ", ".join(empty)
+                + ". Left as it was.")
+        for name, pieces in split:
+            inkex.errormsg(
+                f"{name}: the lines fall into {pieces} pieces that do not touch "
                 "each other, so the result has that many subpaths and Ink/Stitch "
                 "will jump between them. A larger join gap may connect them."
             )
