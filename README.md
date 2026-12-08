@@ -2,6 +2,8 @@
 
 An Inkscape extension for embroidery paths. It turns a branching drawing (a snowflake, a fern, a tree of lines that cross and touch each other) into one continuous path that covers every line, so it stitches out in one run with no jumps or trims. Where the path has to go back over a line to reach the next branch, it doubles back over the least total length possible.
 
+![Snowflake Stitching demo](docs/demo.gif)
+
 Menu: **Extensions > Map's Edge Tools > Embroidery > Stitch Paths > Snowflake Stitching** (extension ID `maps_edge.snowflake_stitching`). It is also a button on the [Map's Edge Tool Panel](https://github.com/theRoadLessOrdinary/maps-edge-panel).
 
 ## Using it
